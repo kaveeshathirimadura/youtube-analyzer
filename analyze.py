@@ -12,7 +12,7 @@ import sys
 import sqlite3
 import pandas as pd
 
-from settings import ADVANCED_METRICS
+from settings import advanced_metrics_allowed, explain_advanced_metrics
 
 DATABASE_FILE = "history.db"
 
@@ -20,6 +20,9 @@ DATABASE_FILE = "history.db"
 # history.db, and only used when --sample is given.
 SAMPLE_FILE = "sample.db"
 SAMPLE_LABEL = "SAMPLE DATA - invented by make_sample_data.py, not from YouTube"
+
+# Every invented channel's handle starts with this. is_synthetic() checks it.
+SAMPLE_HANDLE_PREFIX = "@samplechannel"
 
 # A group with only one or two videos says almost nothing: one unusual video
 # becomes the whole result. Groups smaller than this are left out of tables.
@@ -44,11 +47,15 @@ def choose_database():
 
 
 def is_synthetic(database_file):
-    """True only if the database itself says it holds synthetic data.
+    """True only if the database is labelled synthetic AND its contents match.
 
-    make_sample_data.py writes source = synthetic into a dataset_info table.
-    history.db never has that table, so real data can never pass this check
-    - even if someone renamed history.db to sample.db.
+    Two checks, because a label alone could be copied into the wrong file:
+    1. make_sample_data.py writes source = synthetic into a dataset_info
+       table. history.db never has that table.
+    2. Every channel in the file must be one of the invented sample channels,
+       whose handles all start with @samplechannel. One real channel is
+       enough to fail.
+    So real data can't pass, even if history.db were renamed to sample.db.
     """
     connection = sqlite3.connect(database_file)
     tables = connection.execute(
@@ -62,6 +69,15 @@ def is_synthetic(database_file):
             "SELECT value FROM dataset_info WHERE key = ?", ("source",)
         ).fetchone()
         found = row is not None and row[0] == "synthetic"
+
+    if found:
+        # In SQL, LIKE matches a pattern and % means "anything after this",
+        # so this counts readings from any channel that isn't a sample one.
+        not_sample = connection.execute(
+            "SELECT COUNT(*) FROM snapshots WHERE channel_handle NOT LIKE ?",
+            (SAMPLE_HANDLE_PREFIX + "%",),
+        ).fetchone()[0]
+        found = not_sample == 0
 
     connection.close()
     return found
@@ -243,14 +259,13 @@ def main():
         print(SAMPLE_FILE + " isn't labelled as synthetic data, so it won't be treated as sample data.")
         print("Recreate it with:  python make_sample_data.py")
         return
-    advanced = ADVANCED_METRICS or synthetic
+    advanced = advanced_metrics_allowed() or synthetic
 
     if synthetic:
         print("*** " + SAMPLE_LABEL + " ***")
         print("")
-    elif ADVANCED_METRICS:
-        print("NOTE: ADVANCED_METRICS is True in settings.py, so restricted metrics")
-        print("are being calculated from real YouTube data.")
+    elif explain_advanced_metrics() is not None:
+        print("NOTE: " + explain_advanced_metrics())
         print("")
 
     videos = latest_reading_per_video(snapshots)

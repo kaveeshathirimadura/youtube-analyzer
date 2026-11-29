@@ -51,7 +51,7 @@ policies](#data-retention-and-youtube-api-policies).
 ## Sample data
 
 `make_sample_data.py` builds `sample.db`: six invented channels ("Sample
-Channel A" to "F") with 200 invented videos and ten daily readings each.
+Channel A" to "F") with 200 invented videos, read ten times over eight days.
 Nothing in it comes from YouTube, so it can show every feature — including
 the ones switched off for real data — and it is safe to publish.
 
@@ -59,13 +59,21 @@ It is kept clearly apart from real data:
 
 - It is a separate file, `sample.db`, and is only read when `--sample` is
   given.
-- A `dataset_info` table inside the file says `source = synthetic`. The
-  analysis checks that label before switching the advanced metrics on, so a
-  real database can't be treated as sample data even if renamed.
+- A `dataset_info` table inside the file says `source = synthetic`, and
+  every channel in it has an invented `@samplechannel…` handle. The analysis
+  checks both before switching the advanced metrics on, so a real database
+  can't be treated as sample data — not even if it's renamed or someone
+  copies the label into it.
 - Every table and chart made from it is labelled **SAMPLE DATA**.
 - A fixed random seed means it comes out identical every time, which makes
   it useful for testing: each channel is built with a known engagement rate,
   and the analysis must measure that rate back.
+
+It also includes a few imperfections that real collected data has, so the
+analysis is tested against them: readings at irregular times (a missed day,
+a late run, an extra manual run), one channel missing from one run, some
+videos with comments turned off, videos uploaded partway through tracking,
+and videos that level off at different speeds.
 
 ```
 python make_sample_data.py
@@ -73,22 +81,22 @@ python analyze.py --sample
 python charts.py --sample
 ```
 
-## Demonstrated on sample data: when the overall number points the wrong way
+## Demonstrated on sample data: Simpson's paradox
 
-The sample channels are built to show **Simpson's paradox** — a pattern that
-appears when groups are combined and reverses inside each group.
+**Simpson's paradox** is when a comparison that holds inside every group
+reverses once the groups are combined. The sample channels are built to show
+it.
 
-Pooled across all six sample channels, videos of 3 minutes or less look far
-stronger than longer ones: a median of **25.1M views vs 1.1M**. But inside
-the channels, longer videos get more views in **4 of the 6** (B, C, D and
-F). In Sample Channel B, for example, the median longer video has 1.4M views
-and the median short one has 227K.
+Inside **every one** of the six sample channels, longer videos get more
+views than videos of 3 minutes or less. In Sample Channel B, for example,
+the median longer video has 1.4M views and the median short one has 159K.
+But pooled across all six channels, the order flips: short videos come out
+far ahead, with a median of **22.5M views vs 1.2M**.
 
-The pooled result comes from Sample Channel A, which is enormous and posts
-40 short videos at around 54M views each. Combining every channel into one
-table mostly measures *which channels post short videos*, not how short
-videos perform — which is why `analyze.py` always breaks results down by
-channel.
+The flip comes from Sample Channel A, which is enormous and posts 40 short
+videos (median 58M views each). Pooling every channel into one table mostly
+measures *which channels post short videos*, not how short videos perform —
+which is why `analyze.py` always breaks results down by channel.
 
 This is shown on sample data because, for real YouTube data, pooling
 channels together needs permission YouTube's policies don't give by default
@@ -346,13 +354,16 @@ example is calculating a percentage from like counts, which is what the
 engagement rate does. YouTube offers an analytics amendment that permits
 such metrics, through an application process.
 
-Until that permission exists, one setting in `settings.py`,
-`ADVANCED_METRICS = False`, switches off what the policies restrict:
+Until that permission exists, `settings.py` keeps off what the policies
+restrict:
 engagement rate, performance index, trend, ranking channels against each
 other, and tables that pool several channels together (section III.E.2
 doesn't allow combining data from different content owners). With the switch
-off, real data is analyzed one channel at a time. The code is kept, so approval would mean changing that one
-line. View counts, averages, upload cadence, velocity, momentum and the
+off, real data is analyzed one channel at a time. The code is kept, and
+turning it on deliberately takes two changes: `ADVANCED_METRICS = True` *and*
+a `YOUTUBE_APPROVAL_REFERENCE` from YouTube's approval. Flipping the switch
+alone (which happened by accident once) leaves the metrics off and prints a
+note explaining why. View counts, averages, upload cadence, velocity, momentum and the
 growth chart stay on: they are simple arithmetic on YouTube's numbers, the
 kind YouTube's compliance guide lists as acceptable. The report labels
 averages, upload cadence, velocity and momentum as calculated by this

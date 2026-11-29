@@ -6,7 +6,7 @@ import webbrowser
 import requests
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
-from settings import ADVANCED_METRICS
+from settings import advanced_metrics_allowed, explain_advanced_metrics
 
 load_dotenv()
 API_KEY = os.getenv("YOUTUBE_API_KEY")
@@ -14,6 +14,10 @@ API_KEY = os.getenv("YOUTUBE_API_KEY")
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 OUTPUT_FILE = "report.html"
 DATABASE_FILE = "history.db"
+
+# Whether the restricted metrics run, decided once by settings.py's
+# two-key rule (the switch AND a YouTube approval reference).
+USE_ADVANCED_METRICS = advanced_metrics_allowed()
 
 # YouTube's API policies say statistics collected with an API key (no
 # channel-owner sign-in) must not be stored for more than 30 days. 29 leaves
@@ -899,14 +903,14 @@ def build_video_section(video, position):
     # calculates. The advanced metrics only join their row when settings.py
     # switches them on.
     counts = build_metric("Views", format_number(video["views"]))
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         index_class = "index-" + index_level(video["index"])
         counts = counts + build_metric("Vs. average", format_index(video["index"]), index_class)
     counts = counts + build_metric("Likes", format_number(video["likes"]))
     counts = counts + build_metric("Comments", format_number(video["comments"]))
 
     rates = ""
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         engagement_class = "engagement-" + engagement_level(video["engagement"])
         rates = build_metric("Engagement", format_percent(video["engagement"]), engagement_class)
     rates = rates + build_metric("Velocity", format_number(video["velocity"]) + "/hr")
@@ -973,7 +977,7 @@ def generate_html_report(channel, videos, summary):
 
     # The headline, second summary figure, sort buttons and footer all depend
     # on whether the advanced metrics are switched on in settings.py.
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         headline = ("The last " + str(video_total) + " uploads averaged <strong>"
                     + average_views_text + "</strong> views, "
                     + format_trend(summary["trend"]) + " (" + lifetime_text
@@ -989,14 +993,14 @@ def generate_html_report(channel, videos, summary):
 
     sort_buttons = build_sort_button("position", "Newest", True)
     sort_buttons = sort_buttons + build_sort_button("views", "Views", False)
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         sort_buttons = sort_buttons + build_sort_button("index", "Vs. average", False)
         sort_buttons = sort_buttons + build_sort_button("engagement", "Engagement", False)
     sort_buttons = sort_buttons + build_sort_button("velocity", "Velocity", False)
     sort_buttons = sort_buttons + build_sort_button("momentum", "Momentum", False)
 
     footer_lines = ""
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         footer_lines = footer_lines + ('"Vs. average" compares a video\'s views with the average of these last '
                                        + str(video_total) + " uploads.<br>")
         footer_lines = footer_lines + '"Engagement" shows the percent of viewers who liked or commented.<br>'
@@ -1144,7 +1148,7 @@ def analyze_channel(handle, make_report=True):
         # it. None means "not calculated", and the report leaves them out.
         video["engagement"] = None
         video["index"] = None
-        if ADVANCED_METRICS:
+        if USE_ADVANCED_METRICS:
             video["engagement"] = calculate_engagement(
                 video["views"], video["likes"], video["comments"]
             )
@@ -1158,7 +1162,7 @@ def analyze_channel(handle, make_report=True):
         "average_engagement": None,
         "trend": None,
     }
-    if ADVANCED_METRICS:
+    if USE_ADVANCED_METRICS:
         summary["average_engagement"] = calculate_average_engagement(videos)
         summary["trend"] = calculate_trend(average_views, channel["lifetime_average_views"])
 
@@ -1214,12 +1218,11 @@ def run_watchlist():
     print("History: " + str(count_snapshots()) + " readings in " + DATABASE_FILE)
 
 def main():
-    # A reminder every run, so switching the restricted metrics on for real
-    # YouTube data can never happen silently. It also lands in collect.log.
-    if ADVANCED_METRICS:
-        print("NOTE: ADVANCED_METRICS is True in settings.py, so restricted metrics")
-        print("are being calculated from real YouTube data. Set it to False unless")
-        print("YouTube has approved this project's analytics use.")
+    # If the switch was turned on without an approval reference, say so -
+    # the metrics stay off either way. This also lands in collect.log.
+    problem = explain_advanced_metrics()
+    if problem is not None:
+        print("NOTE: " + problem)
         print("")
 
     # Expired readings are removed first, whatever command was given, so the

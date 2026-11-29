@@ -31,18 +31,33 @@ RANDOM_SEED = 42
 
 # Fixed dates (not "now") for the same reason: the output never changes.
 FIRST_READING = datetime(2026, 11, 1, 2, 0, tzinfo=timezone.utc)
-READINGS = 10
-HOURS_BETWEEN_READINGS = 24
+
+# When each reading happens, in hours after the first one. Real collection
+# isn't perfectly regular, so neither is this: day 3 (hour 72) is missing
+# like a laptop that was off, hour 101 is a run 5 hours late, and hour 122
+# is an extra manual run 2 hours after the scheduled one.
+READING_HOURS = [0, 24, 48, 96, 101, 120, 122, 144, 168, 192]
+
+# Imperfections found in real data, kept small on purpose:
+# - this channel is missing from one run, like a failed internet connection
+FAILED_CHANNEL = "@samplechannelc"
+FAILED_READING_HOUR = 120
+# - roughly 1 video in this many has comments turned off, so its comment
+#   count is always 0 (what the API reports when comments are disabled)
+COMMENTS_OFF_ONE_IN = 15
+# - this many videos per channel are uploaded during tracking, so they only
+#   have readings from their upload onwards
+NEW_UPLOADS_PER_CHANNEL = 2
 
 # Each invented channel: how many videos of each length, roughly how many
 # views a video ends up with, and its engagement rate. The numbers are chosen
-# to show Simpson's paradox: Channel A is huge and posts mostly short videos,
-# so pooled together short videos look best. Inside channels A and E short
-# videos really do win, but inside B, C, D and F the longer videos do.
+# to show Simpson's paradox: inside EVERY channel the longer videos get more
+# views, but Channel A is huge and posts mostly short videos, so when all
+# channels are pooled together the short videos come out ahead.
 CHANNELS = [
     {"handle": "@samplechannela", "name": "Sample Channel A",
      "short_videos": 40, "short_views": 50000000,
-     "long_videos": 10, "long_views": 40000000,
+     "long_videos": 10, "long_views": 90000000,
      "live_videos": 0, "engagement": 2.0},
     {"handle": "@samplechannelb", "name": "Sample Channel B",
      "short_videos": 6, "short_views": 200000,
@@ -57,8 +72,8 @@ CHANNELS = [
      "long_videos": 22, "long_views": 2000000,
      "live_videos": 0, "engagement": 3.0},
     {"handle": "@samplechannele", "name": "Sample Channel E",
-     "short_videos": 14, "short_views": 900000,
-     "long_videos": 16, "long_views": 300000,
+     "short_videos": 14, "short_views": 300000,
+     "long_videos": 16, "long_views": 900000,
      "live_videos": 0, "engagement": 5.0},
     {"handle": "@samplechannelf", "name": "Sample Channel F",
      "short_videos": 5, "short_views": 150000,
@@ -66,20 +81,16 @@ CHANNELS = [
      "live_videos": 4, "engagement": 3.5},
 ]
 
-# How many days it takes a video to get most of its views. Views rise fast
-# after upload and then level off, like real videos do.
-GROWTH_DAYS = 7
-
-
-def views_at(final_views, age_days):
+def views_at(final_views, age_days, growth_days):
     """Views a video has at a given age, following a levelling-off curve.
 
-    1 - e^(-age / GROWTH_DAYS) starts at 0 on upload day, reaches about 63%
-    after GROWTH_DAYS days, and creeps towards 100% after that.
+    1 - e^(-age / growth_days) starts at 0 on upload day, reaches about 63%
+    after growth_days days, and creeps towards 100% after that. Each video
+    gets its own growth_days, so some level off fast and some keep growing.
     """
     if age_days <= 0:
         return 0
-    share = 1 - math.exp(-age_days / GROWTH_DAYS)
+    share = 1 - math.exp(-age_days / growth_days)
     return int(final_views * share)
 
 
@@ -110,11 +121,21 @@ def make_videos(channel):
         # number, so the channel has spread like a real one.
         final_views = int(typical_views * random.uniform(0.5, 2.0))
 
-        # Uploaded at some point in the 60 days before the first reading.
-        published = FIRST_READING - timedelta(days=random.uniform(1, 60))
+        # Most videos were uploaded in the 60 days before tracking began. The
+        # last few are uploaded during tracking, in its first 6 days.
+        if number > len(kinds) - NEW_UPLOADS_PER_CHANNEL:
+            published = FIRST_READING + timedelta(days=random.uniform(1, 6))
+        else:
+            published = FIRST_READING - timedelta(days=random.uniform(1, 60))
+
+        # Some videos level off within 2 days, others keep growing for 20.
+        growth_days = random.uniform(2, 20)
 
         # Engagement varies a little around the channel's rate.
         engagement = channel["engagement"] * random.uniform(0.8, 1.2)
+
+        # randint(1, 15) == 1 happens about once in 15 videos.
+        comments_off = random.randint(1, COMMENTS_OFF_ONE_IN) == 1
 
         videos.append({
             "id": channel["handle"][1:] + "-video-" + str(number),
@@ -125,14 +146,23 @@ def make_videos(channel):
             "duration_seconds": duration,
             "is_live": kind == "live",
             "final_views": final_views,
+            "growth_days": growth_days,
             "engagement": engagement,
+            "comments_off": comments_off,
         })
         number = number + 1
     return videos
 
 
 def write_sample_database():
-    """Build sample.db from scratch. Returns how many readings were written."""
+    """Build sample.db from scratch. Returns how many readings were written,
+    or None if it refused to run."""
+    # The real database must never be deleted or overwritten by this script.
+    if SAMPLE_FILE == main.DATABASE_FILE:
+        print("SAMPLE_FILE is set to the real database (" + main.DATABASE_FILE + ").")
+        print("Set it back to sample.db - this script must never touch real data.")
+        return None
+
     if os.path.exists(SAMPLE_FILE):
         # Rebuilding means starting from an empty file, so old sample data
         # can't mix with new. This only ever touches sample.db.
@@ -159,11 +189,11 @@ def write_sample_database():
     for channel in CHANNELS:
         videos = make_videos(channel)
 
-        last_reading = FIRST_READING + timedelta(hours=HOURS_BETWEEN_READINGS * (READINGS - 1))
+        last_reading = FIRST_READING + timedelta(hours=READING_HOURS[-1])
         total_views = 0
         for video in videos:
             age = (last_reading - video["published_at"]).total_seconds() / 86400
-            total_views = total_views + views_at(video["final_views"], age)
+            total_views = total_views + views_at(video["final_views"], age, video["growth_days"])
 
         cursor.execute("""
             INSERT INTO channels
@@ -172,13 +202,23 @@ def write_sample_database():
         """, (channel["handle"], channel["name"], 1000000, len(videos),
               total_views, last_reading.isoformat()))
 
-        for reading in range(READINGS):
-            recorded = FIRST_READING + timedelta(hours=HOURS_BETWEEN_READINGS * reading)
+        for hour in READING_HOURS:
+            # One channel's collection fails on one run, so it has a gap.
+            if channel["handle"] == FAILED_CHANNEL and hour == FAILED_READING_HOUR:
+                continue
+
+            recorded = FIRST_READING + timedelta(hours=hour)
             for video in videos:
+                # A video can't be recorded before it was uploaded.
+                if video["published_at"] > recorded:
+                    continue
+
                 age = (recorded - video["published_at"]).total_seconds() / 86400
-                views = views_at(video["final_views"], age)
+                views = views_at(video["final_views"], age, video["growth_days"])
                 likes = int(views * video["engagement"] / 100 * 0.9)
                 comments = int(views * video["engagement"] / 100 * 0.1)
+                if video["comments_off"]:
+                    comments = 0
 
                 cursor.execute("""
                     INSERT INTO snapshots
@@ -199,6 +239,7 @@ def write_sample_database():
 
 if __name__ == "__main__":
     written = write_sample_database()
-    print("Created " + SAMPLE_FILE + " with " + str(written) + " readings.")
-    print("SAMPLE DATA - invented by this script, not from YouTube.")
-    print("Try:  python analyze.py --sample   or   python charts.py --sample")
+    if written is not None:
+        print("Created " + SAMPLE_FILE + " with " + str(written) + " readings.")
+        print("SAMPLE DATA - invented by this script, not from YouTube.")
+        print("Try:  python analyze.py --sample   or   python charts.py --sample")
