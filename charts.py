@@ -35,11 +35,11 @@ VIDEOS_PER_CHANNEL = 3
 # Panels per row. Nine channels makes a neat 3 x 3 grid.
 PANELS_PER_ROW = 3
 
-# Deep red, violet and rose. Checked with a colorblind-safety tool: every
+# Deep red, violet and blue. Checked with a colorblind-safety tool: every
 # pair stays distinct for the common types of color blindness, and each one
 # is dark enough to see against the background. Each line also gets its own
 # marker shape, so color is never the only clue.
-LINE_COLORS = ["#b3261e", "#7b4fc9", "#d9709a"]
+LINE_COLORS = ["#b3261e", "#7b4fc9", "#2f95dc"]
 MARKER_SHAPES = ["o", "s", "^"]
 
 # Roboto, to match the report. matplotlib can only use fonts it can find,
