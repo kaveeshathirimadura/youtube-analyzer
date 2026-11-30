@@ -215,9 +215,13 @@ def growth_per_video(snapshots):
 
     # The dates are stored as ISO text. pd.to_datetime turns them into real
     # dates so they can be subtracted, like datetime.fromisoformat in main.py.
-    first_time = pd.to_datetime(growth["first_recorded"])
-    last_time = pd.to_datetime(growth["last_recorded"])
-    published = pd.to_datetime(growth["published_at"])
+    # format="ISO8601" matters: Python leaves the microseconds off a
+    # timestamp when they happen to be exactly 0, so not every value has the
+    # same length. Without it, pandas guesses the format from the first value
+    # and crashes on any that differ.
+    first_time = pd.to_datetime(growth["first_recorded"], format="ISO8601")
+    last_time = pd.to_datetime(growth["last_recorded"], format="ISO8601")
+    published = pd.to_datetime(growth["published_at"], format="ISO8601")
 
     growth["hours_tracked"] = (last_time - first_time).dt.total_seconds() / 3600
     growth = growth[growth["hours_tracked"] >= MIN_HOURS_BETWEEN].copy()

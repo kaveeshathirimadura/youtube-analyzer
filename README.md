@@ -35,6 +35,20 @@ Collection and analysis are kept separate on purpose. Collection runs
 unattended every day; analysis only ever *reads* the database, so nothing
 done while exploring the data can damage the history.
 
+## The report
+
+`python main.py "@channel"` (or `python report.py "@channel"` for saved
+data) builds a page for one channel: its summary figures, a growth chart of
+its three fastest-growing videos, and all 50 recent videos with sort
+buttons. This one is made from sample data:
+
+![A report made from sample data](sample_report.png)
+
+*A report for an invented sample channel (`python report.py --sample
+"@samplechannela"`). The banner, the grey boxes in place of thumbnails and
+the label in the chart all mark it as sample data. On real data, the
+restricted metrics shown here (engagement, "vs. average") are switched off.*
+
 ## The dataset so far
 
 As of November 25, 2026:
@@ -285,7 +299,9 @@ below). All queries use `?` placeholders rather than building SQL from
 strings.
 
 **Reporting** happens in `report.py`, which builds the page from the
-database, never straight from the API. `python main.py "@mkbhd"` collects
+database, never straight from the API. It also draws the page's growth
+chart, using the same chart function as `charts.py`, for that one channel
+only. `python main.py "@mkbhd"` collects
 and saves, then hands over to it. So there is only one way a report is made,
 and any report can be rebuilt later — or made from sample data — without
 using API quota. Momentum compares a video's newest stored reading with the
@@ -321,11 +337,15 @@ youtube-analyzer/
 ├── make_sample_data.py  Builds sample.db, the invented demo dataset
 ├── settings.py        Shared settings: which metrics are switched on
 ├── style.css          Styles for the HTML report
+├── fonts/             Roboto font files for the charts (Apache 2.0 licence included)
 ├── sort.js            Sort buttons for the HTML report
 ├── history.db         The collected data (SQLite) — local only, not committed
 ├── sample.db          Invented demo data — rebuilt by make_sample_data.py, not committed
 ├── growth_chart.png   Chart of real data — local only, not committed
 ├── sample_growth_chart.png  Chart of sample data, shown at the top of this README
+├── sample_report.png  Screenshot of a sample-data report, shown in this README
+├── report.html        Output of report.py — local only, not committed
+├── report_chart.png   The chart inside report.html — local only, not committed
 ├── requirements.txt   Python dependencies
 ├── .env               Your API key (not committed)
 ├── .gitignore
@@ -447,10 +467,12 @@ were removed from the public API in 2021.
 - **requests** — HTTP requests
 - **python-dotenv** — loading the API key from `.env`
 - **HTML / CSS** — the single-channel report
+- **Roboto** — the font for the report and charts (Apache 2.0, included in
+  `fonts/` so charts look the same on any computer)
 
 ## What's next
 
 - A written summary of findings from the real data, one channel at a time
-- The growth chart inside the HTML report, one channel per page
+- Clicking a video in the report to see its own history
 - Longer term: a web app where anyone can add the channels they care about
   and see how they are performing over time, without using the command line

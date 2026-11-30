@@ -913,6 +913,37 @@ def build_video_section(video, position, advanced):
         </article>
     """
 
+def format_reading_time(moment):
+    """A reading's time as '2026-11-25 23:07 UTC'.
+
+    The first 16 characters of an ISO timestamp are the date, hours and
+    minutes: 2026-11-25T23:07.
+    """
+    return moment.isoformat()[:16].replace("T", " ") + " UTC"
+
+def build_growth_section(chart):
+    """The growth chart and its caption, or a short note if there's no chart."""
+    if chart is None:
+        return """
+        <p class="growth-note">
+            A growth chart appears here once this channel has two readings
+            at least an hour apart.
+        </p>"""
+
+    first_text = format_reading_time(chart["first_reading"])
+    latest_text = format_reading_time(chart["latest_reading"])
+    return f"""
+        <section class="growth">
+            <h2>Growth since tracking started</h2>
+            <img src="{chart['file']}" alt="Line chart of views gained by this channel's three fastest-growing videos, {first_text} to {latest_text}">
+            <p class="caption">
+                Readings from {first_text} to {latest_text}. Each line starts at
+                zero at that video's first reading, so a steeper line means
+                faster growth. Views gained is calculated by this project from
+                YouTube's view counts.
+            </p>
+        </section>"""
+
 def build_sort_button(key, label, pressed):
     """Build one Sort by button. key is the data- attribute it sorts by."""
     if pressed:
@@ -948,9 +979,9 @@ def generate_html_report(channel, videos, summary, advanced):
 
     # When the newest reading was taken. YouTube's policies allow showing
     # older data only if it is clearly placed in time, and it tells the reader
-    # how fresh the numbers are. The first 16 characters of an ISO timestamp
-    # are the date, hours and minutes: 2026-11-25T23:07.
-    collected_text = summary["collected_at"].isoformat()[:16].replace("T", " ") + " UTC"
+    # how fresh the numbers are.
+    collected_text = format_reading_time(summary["collected_at"])
+    growth_section = build_growth_section(summary["chart"])
 
     # Sample data gets a banner at the top and a different source line, so a
     # page of invented numbers can't be mistaken for a real channel.
@@ -1053,6 +1084,8 @@ def generate_html_report(channel, videos, summary, advanced):
                 <span class="figure">{cadence_text}</span>
             </div>
         </section>
+
+        {growth_section}
 
         <h2>{videos_heading}</h2>
 

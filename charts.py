@@ -13,6 +13,7 @@ import math
 import webbrowser
 import pandas as pd
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
 from analyze import (choose_database, is_synthetic, load_snapshots,
                      growth_per_video, SAMPLE_FILE, SAMPLE_LABEL)
@@ -23,6 +24,10 @@ CHART_FILE = "growth_chart.png"
 # never be mistaken for, or overwrite, a chart of real data.
 SAMPLE_CHART_FILE = "sample_growth_chart.png"
 
+# The one-channel chart that report.py puts inside report.html. It is saved
+# next to the report, because the page refers to it by this name.
+REPORT_CHART_FILE = "report_chart.png"
+
 # How many videos to draw per channel. More than three lines in a panel this
 # small turns into a tangle nobody can read.
 VIDEOS_PER_CHANNEL = 3
@@ -30,10 +35,34 @@ VIDEOS_PER_CHANNEL = 3
 # Panels per row. Nine channels makes a neat 3 x 3 grid.
 PANELS_PER_ROW = 3
 
-# Colors checked with a colorblind-safety tool: blue, orange, aqua.
-# Each line also gets its own marker shape, so color is never the only clue.
-LINE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a"]
+# Deep red, violet and rose. Checked with a colorblind-safety tool: every
+# pair stays distinct for the common types of color blindness, and each one
+# is dark enough to see against the background. Each line also gets its own
+# marker shape, so color is never the only clue.
+LINE_COLORS = ["#b3261e", "#7b4fc9", "#d9709a"]
 MARKER_SHAPES = ["o", "s", "^"]
+
+# Roboto, to match the report. matplotlib can only use fonts it can find,
+# and Roboto isn't installed on most computers, so the font files come with
+# the project in fonts/ (Apache 2.0 licence, see fonts/LICENSE.txt).
+FONT_FILES = ["fonts/Roboto-Regular.ttf", "fonts/Roboto-Bold.ttf"]
+
+
+def use_roboto():
+    """Draw chart text in Roboto, if the font files are in the fonts folder.
+
+    If they're missing, charts still work - just in matplotlib's own font.
+    """
+    found = 0
+    for path in FONT_FILES:
+        if os.path.exists(path):
+            font_manager.fontManager.addfont(path)
+            found = found + 1
+    if found == len(FONT_FILES):
+        plt.rcParams["font.family"] = "Roboto"
+
+
+use_roboto()
 
 BACKGROUND = "#fcfcfb"
 TEXT_COLOR = "#2f2f2c"
@@ -83,7 +112,8 @@ def readings_since_start(snapshots, video_id):
     readings = snapshots[snapshots["video_id"] == video_id]
     readings = readings.sort_values("recorded_at")
 
-    times = pd.to_datetime(readings["recorded_at"])
+    # format="ISO8601": not every timestamp has microseconds (see analyze.py).
+    times = pd.to_datetime(readings["recorded_at"], format="ISO8601")
     hours = (times - times.iloc[0]).dt.total_seconds() / 3600
     views_gained = readings["views"] - readings["views"].iloc[0]
     return hours, views_gained
@@ -119,6 +149,27 @@ def draw_channel_panel(axis, snapshots, channel_growth, handle):
         axis.spines[side].set_visible(False)
     axis.tick_params(colors=TEXT_COLOR, labelsize=8)
     axis.legend(fontsize=7, loc="upper left", frameon=False)
+
+
+def draw_report_chart(snapshots, growth, title, file_name):
+    """Draw one channel's growth as a single chart sized for the report.
+
+    snapshots and growth must already be filtered to that one channel, so
+    the picture never compares channels. Returns the file name.
+    """
+    # 7.6 x 3.4 inches at 120 dots per inch is about 910 x 410 pixels:
+    # a little wider than the report's text column, so it stays sharp.
+    figure, axis = plt.subplots(figsize=(7.6, 3.4), facecolor=BACKGROUND, layout="constrained")
+    axis.set_facecolor(BACKGROUND)
+
+    # The same panel the multi-channel chart uses, so both look the same.
+    draw_channel_panel(axis, snapshots, growth, title)
+    axis.set_xlabel("Hours since each video's first reading", color=TEXT_COLOR, fontsize=9)
+    axis.set_ylabel("Views gained", color=TEXT_COLOR, fontsize=9)
+
+    figure.savefig(file_name, dpi=120, facecolor=BACKGROUND)
+    plt.close(figure)
+    return file_name
 
 
 def draw_growth_chart(snapshots, growth, title, file_name):

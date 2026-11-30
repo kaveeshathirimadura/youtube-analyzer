@@ -16,7 +16,8 @@ import os
 from datetime import datetime
 
 import main
-from analyze import load_snapshots, is_synthetic, SAMPLE_FILE
+from analyze import load_snapshots, is_synthetic, growth_per_video, SAMPLE_FILE
+from charts import draw_report_chart, REPORT_CHART_FILE
 from settings import advanced_metrics_allowed, explain_advanced_metrics
 
 
@@ -116,6 +117,30 @@ def build_videos(channel_rows, latest_time, is_sample):
     return videos
 
 
+def build_chart(channel_rows, is_sample):
+    """Draw this channel's growth chart. Returns its details, or None.
+
+    Growth needs at least two readings of a video, an hour or more apart.
+    Until a channel has that, there is nothing to draw, so the report shows
+    a short note instead of an empty chart.
+    """
+    growth = growth_per_video(channel_rows)
+    if len(growth) == 0:
+        return None
+
+    title = "Views gained since tracking started - fastest 3 videos"
+    if is_sample:
+        # In the picture itself, so the label travels with the image.
+        title = "SAMPLE DATA - " + title
+    draw_report_chart(channel_rows, growth, title, REPORT_CHART_FILE)
+
+    return {
+        "file": REPORT_CHART_FILE,
+        "first_reading": datetime.fromisoformat(channel_rows["recorded_at"].min()),
+        "latest_reading": datetime.fromisoformat(channel_rows["recorded_at"].max()),
+    }
+
+
 def build_report(handle, database_file):
     """Build report.html for one channel. Returns the file name, or None."""
     snapshots = load_snapshots(database_file)
@@ -169,6 +194,7 @@ def build_report(handle, database_file):
         "trend": None,
         "collected_at": datetime.fromisoformat(latest_time),
         "is_sample": is_sample,
+        "chart": build_chart(channel_rows, is_sample),
     }
     if advanced:
         summary["average_engagement"] = main.calculate_average_engagement(videos)
