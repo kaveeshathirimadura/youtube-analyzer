@@ -64,6 +64,25 @@ a:focus-visible {
 
 
 /* ---------------------------------------------------------------------------
+   Sample banner
+
+   Shown only on reports made from sample.db, so a page of invented numbers
+   can't be mistaken for a real channel - even in a screenshot.
+--------------------------------------------------------------------------- */
+
+.sample-banner {
+    margin: 0 0 28px;
+    padding: 10px 14px;
+    border: 1px solid var(--text);
+    border-radius: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+
+/* ---------------------------------------------------------------------------
    Channel header
 --------------------------------------------------------------------------- */
 
@@ -231,6 +250,21 @@ h2 {
     width: 100%;
     height: auto;
     border-radius: 2px;
+}
+
+/* Sample videos aren't on YouTube, so they have no thumbnail. This box
+   takes the same 16:9 shape a thumbnail would, so rows still line up. */
+.thumb-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    border-radius: 2px;
+    background: var(--border);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
 }
 
 /* min-width: 0 lets this flex item shrink below its content's natural width.

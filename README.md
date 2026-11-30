@@ -20,14 +20,15 @@ growing. Each panel has its own scale.*
 
 ## What it does
 
-The project is three main scripts, each with one job, plus a generator for
+The project is four main scripts, each with one job, plus a generator for
 sample data:
 
 | Script | Job | Talks to YouTube? |
 |---|---|---|
-| `main.py` | **Collects.** Fetches channel and video data, calculates metrics, saves a snapshot of every video to `history.db`, and can build an HTML report for one channel. | Yes |
+| `main.py` | **Collects.** Fetches channel and video data and saves a snapshot of every video to `history.db`. For a single channel, it then hands over to `report.py`. | Yes |
 | `analyze.py` | **Analyzes.** Reads the database with pandas and prints comparison tables. | No |
 | `charts.py` | **Visualizes.** Draws the growth chart above from the same data. | No |
+| `report.py` | **Reports.** Builds the HTML report for one channel from the database. | No |
 | `make_sample_data.py` | **Demonstrates.** Builds `sample.db`, an invented dataset for trying every feature safely. | No |
 
 Collection and analysis are kept separate on purpose. Collection runs
@@ -201,7 +202,7 @@ This file is listed in `.gitignore` and is never committed.
 
 ```
 python main.py                      prompt for a handle, then open its report
-python main.py "@mkbhd"             analyze one channel and open its report
+python main.py "@mkbhd"             collect one channel, then open its report
 python main.py --add "@mkbhd"       start tracking a channel
 python main.py --remove "@mkbhd"    stop tracking (past readings are kept)
 python main.py --list               show the watchlist and how much is collected
@@ -218,7 +219,9 @@ as special and silently drops the argument.
 ```
 python analyze.py                   print the comparison tables
 python charts.py                    save growth_chart.png and open it
+python report.py "@mkbhd"           rebuild a channel's report from saved data (no API)
 python make_sample_data.py          build sample.db (invented data)
+python report.py --sample "@samplechannela"   a report on sample data
 python analyze.py --sample          the tables, on sample data
 python charts.py --sample           save sample_growth_chart.png and open it
 ```
@@ -281,6 +284,14 @@ the history. Readings older than 29 days are deleted automatically (see
 below). All queries use `?` placeholders rather than building SQL from
 strings.
 
+**Reporting** happens in `report.py`, which builds the page from the
+database, never straight from the API. `python main.py "@mkbhd"` collects
+and saves, then hands over to it. So there is only one way a report is made,
+and any report can be rebuilt later — or made from sample data — without
+using API quota. Momentum compares a video's newest stored reading with the
+one before it; velocity and momentum are measured at the time of the
+reading, so a rebuilt report shows the numbers as they were then.
+
 **Analysis** in `analyze.py` makes a few deliberate choices:
 
 - **One row per video.** A video read on five different days appears five
@@ -306,6 +317,7 @@ youtube-analyzer/
 ├── main.py            Collection: API requests, metrics, database, HTML report
 ├── analyze.py         Analysis: pandas comparison tables
 ├── charts.py          Visualization: the growth chart
+├── report.py          Reporting: builds the HTML report from the database
 ├── make_sample_data.py  Builds sample.db, the invented demo dataset
 ├── settings.py        Shared settings: which metrics are switched on
 ├── style.css          Styles for the HTML report

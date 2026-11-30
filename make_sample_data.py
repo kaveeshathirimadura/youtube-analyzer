@@ -49,6 +49,12 @@ COMMENTS_OFF_ONE_IN = 15
 #   have readings from their upload onwards
 NEW_UPLOADS_PER_CHANNEL = 2
 
+# Real channels have years of older videos the tracker never sees, which
+# shape their lifetime totals. Each sample channel gets this many older
+# videos, averaging this share of a typical recent long video's views.
+OLDER_VIDEOS = 250
+OLDER_VIDEO_SHARE = 0.4
+
 # Each invented channel: how many videos of each length, roughly how many
 # views a video ends up with, and its engagement rate. The numbers are chosen
 # to show Simpson's paradox: inside EVERY channel the longer videos get more
@@ -195,12 +201,14 @@ def write_sample_database():
             age = (last_reading - video["published_at"]).total_seconds() / 86400
             total_views = total_views + views_at(video["final_views"], age, video["growth_days"])
 
+        # Lifetime totals include the older videos, not just the tracked ones.
+        older_views = OLDER_VIDEOS * int(channel["long_views"] * OLDER_VIDEO_SHARE)
         cursor.execute("""
             INSERT INTO channels
                 (handle, name, subscribers, video_count, total_views, last_checked)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (channel["handle"], channel["name"], 1000000, len(videos),
-              total_views, last_reading.isoformat()))
+        """, (channel["handle"], channel["name"], 1000000, len(videos) + OLDER_VIDEOS,
+              total_views + older_views, last_reading.isoformat()))
 
         for hour in READING_HOURS:
             # One channel's collection fails on one run, so it has a gap.

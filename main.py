@@ -6,7 +6,7 @@ import webbrowser
 import requests
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
-from settings import advanced_metrics_allowed, explain_advanced_metrics
+from settings import explain_advanced_metrics
 
 load_dotenv()
 API_KEY = os.getenv("YOUTUBE_API_KEY")
@@ -14,10 +14,6 @@ API_KEY = os.getenv("YOUTUBE_API_KEY")
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 OUTPUT_FILE = "report.html"
 DATABASE_FILE = "history.db"
-
-# Whether the restricted metrics run, decided once by settings.py's
-# two-key rule (the switch AND a YouTube approval reference).
-USE_ADVANCED_METRICS = advanced_metrics_allowed()
 
 # YouTube's API policies say statistics collected with an API key (no
 # channel-owner sign-in) must not be stored for more than 30 days. 29 leaves
@@ -466,35 +462,6 @@ def delete_expired_data():
     connection.close()
     return removed
 
-def get_previous_snapshot(video_id):
-    """The most recent earlier reading for this video, or None if there is none.
-
-    The question marks are placeholders. SQLite fills them in from the tuple
-    passed as the second argument. Never build SQL by joining strings
-    together with user data in them, which is how SQL injection happens.
-    """
-    connection = sqlite3.connect(DATABASE_FILE)
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        SELECT views, recorded_at
-        FROM snapshots
-        WHERE video_id = ?
-        ORDER BY recorded_at DESC
-        LIMIT 1
-    """, (video_id,))
-
-    row = cursor.fetchone()
-    connection.close()
-
-    if row is None:
-        return None
-
-    return {
-        "views": row[0],
-        "recorded_at": datetime.fromisoformat(row[1]),
-    }
-
 def save_snapshot(channel, videos):
     """Write one row per video recording how it looks right now."""
     connection = sqlite3.connect(DATABASE_FILE)
@@ -649,12 +616,15 @@ def calculate_engagement(views, likes, comments):
         return 0.0
     return ((likes + comments) / views) * 100
 
-def calculate_velocity(views, published_at):
-    """Average views per hour since the video was uploaded."""
-    # both datetimes must be timezone-aware to subtract (published_at is UTC)
-    now = datetime.now(timezone.utc)
+def calculate_velocity(views, published_at, measured_at):
+    """Average views per hour between upload and the moment of the reading.
 
-    difference = now - published_at
+    measured_at is when the views were counted. Passing it in (instead of
+    using "now") means a report rebuilt later still shows the rate as it was
+    at that reading.
+    """
+    # both datetimes must be timezone-aware to subtract (published_at is UTC)
+    difference = measured_at - published_at
     hours_since_upload = difference.total_seconds() / 3600
 
     # views per hour floor at 1 hour (doesn't blow up the rate)
@@ -663,25 +633,21 @@ def calculate_velocity(views, published_at):
 
     return views / hours_since_upload
 
-def calculate_momentum(current_views, previous):
-    """Views gained per hour since the last time this program ran.
+def calculate_momentum(current_views, previous_views, hours_between):
+    """Views gained per hour between two readings of the same video.
 
     Velocity averages across a video's whole life, so an old video always
-    looks slow. This measures the rate right now instead. Returns None on
-    the first run, because there is no earlier reading to compare against.
+    looks slow. This measures the rate between the last two readings instead.
+    Returns None when there is no earlier reading (previous_views is None).
     """
-    if previous is None:
+    if previous_views is None:
         return None
-
-    now = datetime.now(timezone.utc)
-    difference = now - previous["recorded_at"]
-    hours_between = difference.total_seconds() / 3600
 
     # Two readings less than an hour apart are too close to mean anything.
     if hours_between < 1:
         return None
 
-    views_gained = current_views - previous["views"]
+    views_gained = current_views - previous_views
     return views_gained / hours_between
 
 def calculate_average_views(videos):
@@ -884,7 +850,7 @@ def build_metric(label, value, value_class=""):
                         <span class="value {value_class}">{value}</span>
                     </div>"""
 
-def build_video_section(video, position):
+def build_video_section(video, position, advanced):
     """Build the HTML for one video row.
 
     position is the row's place in upload order (0 = newest). It is stored on
@@ -894,6 +860,12 @@ def build_video_section(video, position):
     # page, including values used inside attributes.
     title = html.escape(video["title"])
     thumbnail = html.escape(video["thumbnail"])
+    if thumbnail == "":
+        # Sample videos don't exist on YouTube, so there's no picture: a plain
+        # labelled box keeps the row the same shape.
+        thumbnail_html = '<div class="thumb-placeholder">Sample</div>'
+    else:
+        thumbnail_html = f'<img src="{thumbnail}" alt="Thumbnail for {title}" loading="lazy">'
     video_url = html.escape("https://www.youtube.com/watch?v=" + video["id"])
 
     uploaded = format_time_ago(video["published_at"])
@@ -903,14 +875,14 @@ def build_video_section(video, position):
     # calculates. The advanced metrics only join their row when settings.py
     # switches them on.
     counts = build_metric("Views", format_number(video["views"]))
-    if USE_ADVANCED_METRICS:
+    if advanced:
         index_class = "index-" + index_level(video["index"])
         counts = counts + build_metric("Vs. average", format_index(video["index"]), index_class)
     counts = counts + build_metric("Likes", format_number(video["likes"]))
     counts = counts + build_metric("Comments", format_number(video["comments"]))
 
     rates = ""
-    if USE_ADVANCED_METRICS:
+    if advanced:
         engagement_class = "engagement-" + engagement_level(video["engagement"])
         rates = build_metric("Engagement", format_percent(video["engagement"]), engagement_class)
     rates = rates + build_metric("Velocity", format_number(video["velocity"]) + "/hr")
@@ -925,7 +897,7 @@ def build_video_section(video, position):
             data-velocity="{data_value(video['velocity'])}"
             data-momentum="{data_value(video['momentum'])}">
             <a class="thumb" href="{video_url}">
-                <img src="{thumbnail}" alt="Thumbnail for {title}" loading="lazy">
+                {thumbnail_html}
             </a>
             <div class="video-body">
                 <h3><a href="{video_url}">{title}</a></h3>
@@ -950,8 +922,13 @@ def build_sort_button(key, label, pressed):
     return f"""
             <button type="button" class="sort-button" data-sort="{key}" aria-pressed="{pressed_text}" onclick="sortVideos('{key}')">{label}</button>"""
 
-def generate_html_report(channel, videos, summary):
-    """Build report.html. Returns the filename, or None if writing failed."""
+def generate_html_report(channel, videos, summary, advanced):
+    """Build report.html. Returns the filename, or None if writing failed.
+
+    summary carries the averages plus two facts about the data itself:
+    collected_at (when the newest reading was taken) and is_sample.
+    advanced says whether the restricted metrics are shown.
+    """
 
     if channel["subscribers_hidden"]:
         subscriber_text = "Subscribers hidden"
@@ -969,15 +946,25 @@ def generate_html_report(channel, videos, summary):
     total_views_text = format_number(channel["total_views"])
     video_total = len(videos)
 
-    # When this reading was taken. YouTube's policies allow showing older
-    # data only if it is clearly placed in time, and it tells the reader how
-    # fresh the numbers are. The first 16 characters of an ISO timestamp are
-    # the date, hours and minutes: 2026-11-25T23:07.
-    collected_text = datetime.now(timezone.utc).isoformat()[:16].replace("T", " ") + " UTC"
+    # When the newest reading was taken. YouTube's policies allow showing
+    # older data only if it is clearly placed in time, and it tells the reader
+    # how fresh the numbers are. The first 16 characters of an ISO timestamp
+    # are the date, hours and minutes: 2026-11-25T23:07.
+    collected_text = summary["collected_at"].isoformat()[:16].replace("T", " ") + " UTC"
+
+    # Sample data gets a banner at the top and a different source line, so a
+    # page of invented numbers can't be mistaken for a real channel.
+    if summary["is_sample"]:
+        sample_banner = ('<p class="sample-banner">SAMPLE DATA &mdash; invented by '
+                         'make_sample_data.py, not from YouTube</p>')
+        source_text = "from sample.db (invented data)"
+    else:
+        sample_banner = ""
+        source_text = "from the YouTube Data API"
 
     # The headline, second summary figure, sort buttons and footer all depend
     # on whether the advanced metrics are switched on in settings.py.
-    if USE_ADVANCED_METRICS:
+    if advanced:
         headline = ("The last " + str(video_total) + " uploads averaged <strong>"
                     + average_views_text + "</strong> views, "
                     + format_trend(summary["trend"]) + " (" + lifetime_text
@@ -993,14 +980,14 @@ def generate_html_report(channel, videos, summary):
 
     sort_buttons = build_sort_button("position", "Newest", True)
     sort_buttons = sort_buttons + build_sort_button("views", "Views", False)
-    if USE_ADVANCED_METRICS:
+    if advanced:
         sort_buttons = sort_buttons + build_sort_button("index", "Vs. average", False)
         sort_buttons = sort_buttons + build_sort_button("engagement", "Engagement", False)
     sort_buttons = sort_buttons + build_sort_button("velocity", "Velocity", False)
     sort_buttons = sort_buttons + build_sort_button("momentum", "Momentum", False)
 
     footer_lines = ""
-    if USE_ADVANCED_METRICS:
+    if advanced:
         footer_lines = footer_lines + ('"Vs. average" compares a video\'s views with the average of these last '
                                        + str(video_total) + " uploads.<br>")
         footer_lines = footer_lines + '"Engagement" shows the percent of viewers who liked or commented.<br>'
@@ -1020,7 +1007,7 @@ def generate_html_report(channel, videos, summary):
     video_sections = ""
     position = 0
     for video in displayed:
-        video_sections = video_sections + build_video_section(video, position)
+        video_sections = video_sections + build_video_section(video, position, advanced)
         position = position + 1
 
     page = f"""<!DOCTYPE html>
@@ -1036,6 +1023,7 @@ def generate_html_report(channel, videos, summary):
 </head>
 <body>
     <div class="page">
+        {sample_banner}
         <header class="channel">
             <p class="app-name">YouTube Channel Performance Analyzer</p>
             <h1>{channel_name}</h1>
@@ -1080,7 +1068,7 @@ def generate_html_report(channel, videos, summary):
         </div>
 
         <p class="footer">
-            Data collected {collected_text} from the YouTube Data API.<br>
+            Data collected {collected_text} {source_text}.<br>
             {footer_lines}
             Averages, upload cadence, velocity and momentum are calculated by this
             project from YouTube's numbers. They are not YouTube metrics.
@@ -1125,53 +1113,24 @@ def analyze_channel(handle, make_report=True):
         print(channel["name"] + " has no public videos to analyze.")
         return False
 
-    print("Checking history...")
+    print("Saving reading...")
     setup_database()
-
-    # Look up each video's previous reading BEFORE saving the new one,
-    # otherwise we would just be comparing a video against itself.
-    for video in videos:
-        previous = get_previous_snapshot(video["id"])
-        video["momentum"] = calculate_momentum(video["views"], previous)
-
     save_snapshot(channel, videos)
-
-    print("Calculating performance...")
-    average_views = calculate_average_views(videos)
-
-    for video in videos:
-        video["velocity"] = calculate_velocity(
-            video["views"], video["published_at"]
-        )
-
-        # The advanced metrics are only calculated when settings.py allows
-        # it. None means "not calculated", and the report leaves them out.
-        video["engagement"] = None
-        video["index"] = None
-        if USE_ADVANCED_METRICS:
-            video["engagement"] = calculate_engagement(
-                video["views"], video["likes"], video["comments"]
-            )
-            video["index"] = calculate_performance_index(
-                video["views"], average_views
-            )
-
-    summary = {
-        "average_views": average_views,
-        "cadence": calculate_upload_cadence(videos),
-        "average_engagement": None,
-        "trend": None,
-    }
-    if USE_ADVANCED_METRICS:
-        summary["average_engagement"] = calculate_average_engagement(videos)
-        summary["trend"] = calculate_trend(average_views, channel["lifetime_average_views"])
 
     if not make_report:
         print("Recorded " + str(len(videos)) + " videos for " + channel["name"] + ".")
         return True
 
+    # The report is built from the database, by report.py, so there is only
+    # one way a report is ever made - for fresh data, older data or sample
+    # data alike. report.py imports this file for its HTML functions, so
+    # importing it at the top of this file would make each file wait for the
+    # other to load first. Importing it here, when it's first needed, avoids
+    # that.
+    import report
+
     print("Generating report...")
-    report_path = generate_html_report(channel, videos, summary)
+    report_path = report.build_report(channel["handle"], DATABASE_FILE)
     if report_path is None:
         return False
 
