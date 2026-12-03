@@ -55,35 +55,47 @@ NEW_UPLOADS_PER_CHANNEL = 2
 OLDER_VIDEOS = 250
 OLDER_VIDEO_SHARE = 0.4
 
-# Each invented channel: how many videos of each length, roughly how many
-# views a video ends up with, and its engagement rate. The numbers are chosen
-# to show Simpson's paradox: inside EVERY channel the longer videos get more
-# views, but Channel A is huge and posts mostly short videos, so when all
-# channels are pooled together the short videos come out ahead.
+# Each invented channel: its subscribers, how many videos of each length,
+# roughly how many views a video ends up with, and its engagement rate.
+# Subscriber counts are sized to each channel's views: a typical video gets
+# roughly 10-40% of the channel's subscriber count in views, as on real
+# channels.
+#
+# The view numbers are chosen to show Simpson's paradox: inside EVERY channel
+# the longer videos get more views, but Channel A is much bigger than the
+# others (about 5 million subscribers, against 44-120 thousand) and posts
+# mostly short videos, so when all channels are pooled together the short
+# videos come out ahead.
 CHANNELS = [
     {"handle": "@samplechannela", "name": "Sample Channel A",
-     "short_videos": 40, "short_views": 50000000,
-     "long_videos": 10, "long_views": 90000000,
+     "subscribers": 5000000,
+     "short_videos": 40, "short_views": 1000000,
+     "long_videos": 10, "long_views": 1800000,
      "live_videos": 0, "engagement": 2.0},
     {"handle": "@samplechannelb", "name": "Sample Channel B",
-     "short_videos": 6, "short_views": 200000,
-     "long_videos": 24, "long_views": 1500000,
+     "subscribers": 90000,
+     "short_videos": 6, "short_views": 4000,
+     "long_videos": 24, "long_views": 30000,
      "live_videos": 0, "engagement": 4.5},
     {"handle": "@samplechannelc", "name": "Sample Channel C",
-     "short_videos": 5, "short_views": 80000,
-     "long_videos": 25, "long_views": 600000,
+     "subscribers": 44000,
+     "short_videos": 5, "short_views": 1600,
+     "long_videos": 25, "long_views": 12000,
      "live_videos": 0, "engagement": 6.0},
     {"handle": "@samplechanneld", "name": "Sample Channel D",
-     "short_videos": 8, "short_views": 400000,
-     "long_videos": 22, "long_views": 2000000,
+     "subscribers": 120000,
+     "short_videos": 8, "short_views": 8000,
+     "long_videos": 22, "long_views": 40000,
      "live_videos": 0, "engagement": 3.0},
     {"handle": "@samplechannele", "name": "Sample Channel E",
-     "short_videos": 14, "short_views": 300000,
-     "long_videos": 16, "long_views": 900000,
+     "subscribers": 56000,
+     "short_videos": 14, "short_views": 6000,
+     "long_videos": 16, "long_views": 18000,
      "live_videos": 0, "engagement": 5.0},
     {"handle": "@samplechannelf", "name": "Sample Channel F",
-     "short_videos": 5, "short_views": 150000,
-     "long_videos": 21, "long_views": 800000,
+     "subscribers": 64000,
+     "short_videos": 5, "short_views": 3000,
+     "long_videos": 21, "long_views": 16000,
      "live_videos": 4, "engagement": 3.5},
 ]
 
@@ -207,7 +219,7 @@ def write_sample_database():
             INSERT INTO channels
                 (handle, name, subscribers, video_count, total_views, last_checked)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (channel["handle"], channel["name"], 1000000, len(videos) + OLDER_VIDEOS,
+        """, (channel["handle"], channel["name"], channel["subscribers"], len(videos) + OLDER_VIDEOS,
               total_views + older_views, last_reading.isoformat()))
 
         for hour in READING_HOURS:
@@ -249,5 +261,5 @@ if __name__ == "__main__":
     written = write_sample_database()
     if written is not None:
         print("Created " + SAMPLE_FILE + " with " + str(written) + " readings.")
-        print("SAMPLE DATA - invented by this script, not from YouTube.")
+        print("SYNTHETIC DATA, NOT FROM YOUTUBE. Every record is invented by this script.")
         print("Try:  python analyze.py --sample   or   python charts.py --sample")

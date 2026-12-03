@@ -131,7 +131,7 @@ def build_chart(channel_rows, is_sample):
     title = "Views gained since tracking started - fastest 3 videos"
     if is_sample:
         # In the picture itself, so the label travels with the image.
-        title = "SAMPLE DATA - " + title
+        title = "SYNTHETIC DATA, NOT FROM YOUTUBE\n" + title
     draw_report_chart(channel_rows, growth, title, REPORT_CHART_FILE)
 
     return {

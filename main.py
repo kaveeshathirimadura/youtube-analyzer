@@ -780,24 +780,27 @@ def format_duration(seconds):
 
     return str(minutes) + ":" + pad_two_digits(remaining_seconds)
 
-def format_time_ago(published_at):
-    """Turn a datetime into a phrase like '3 days ago'."""
-    difference = datetime.now(timezone.utc) - published_at
-    hours = difference.total_seconds() / 3600
+def format_age(earlier, later):
+    """How much time passed between two moments, like '3 days' or '5 hours'."""
+    hours = (later - earlier).total_seconds() / 3600
 
     if hours < 1:
-        return "less than an hour ago"
+        return "less than an hour"
 
     if hours < 24:
         count = int(hours)
         if count == 1:
-            return "1 hour ago"
-        return str(count) + " hours ago"
+            return "1 hour"
+        return str(count) + " hours"
 
     days = int(hours / 24)
     if days == 1:
-        return "1 day ago"
-    return str(days) + " days ago"
+        return "1 day"
+    return str(days) + " days"
+
+def format_time_ago(moment):
+    """Turn a datetime into a phrase like '3 days ago', counted from now."""
+    return format_age(moment, datetime.now(timezone.utc)) + " ago"
 
 def format_trend(trend):
     """Turn a trend percentage into a readable phrase."""
@@ -815,10 +818,14 @@ def format_trend(trend):
     return str(-rounded) + "% below the channel's all-time average"
 
 def format_cadence(cadence):
-    """Turn an average gap in days into a readable phrase."""
+    """Turn an average gap in days into a short figure like '1.3 days'.
+
+    The words "Uploads every" are the figure's label, so the figure itself
+    stays short enough for one line.
+    """
     if cadence is None:
-        return "Not enough videos"
-    return "Every " + str(round(cadence, 1)) + " days"
+        return "Not enough data"
+    return str(round(cadence, 1)) + " days"
 
 def data_value(number):
     """Write a number into a data- attribute so sort.js can sort by it.
@@ -868,7 +875,7 @@ def build_video_section(video, position, advanced):
         thumbnail_html = f'<img src="{thumbnail}" alt="Thumbnail for {title}" loading="lazy">'
     video_url = html.escape("https://www.youtube.com/watch?v=" + video["id"])
 
-    uploaded = format_time_ago(video["published_at"])
+    uploaded = video["uploaded_text"]
     length = format_duration(video["duration_seconds"])
 
     # Two rows of metrics: counts YouTube reports, then rates this project
@@ -936,12 +943,7 @@ def build_growth_section(chart):
         <section class="growth">
             <h2>Growth since tracking started</h2>
             <img src="{chart['file']}" alt="Line chart of views gained by this channel's three fastest-growing videos, {first_text} to {latest_text}">
-            <p class="caption">
-                Readings from {first_text} to {latest_text}. Each line starts at
-                zero at that video's first reading, so a steeper line means
-                faster growth. Views gained is calculated by this project from
-                YouTube's view counts.
-            </p>
+            <p class="caption">Readings from {first_text} to {latest_text}</p>
         </section>"""
 
 def build_sort_button(key, label, pressed):
@@ -986,8 +988,7 @@ def generate_html_report(channel, videos, summary, advanced):
     # Sample data gets a banner at the top and a different source line, so a
     # page of invented numbers can't be mistaken for a real channel.
     if summary["is_sample"]:
-        sample_banner = ('<p class="sample-banner">SAMPLE DATA &mdash; invented by '
-                         'make_sample_data.py, not from YouTube</p>')
+        sample_banner = '<p class="sample-banner">Synthetic data, not from YouTube</p>'
         source_text = "from sample.db (invented data)"
     else:
         sample_banner = ""
@@ -1035,9 +1036,21 @@ def generate_html_report(channel, videos, summary, advanced):
     else:
         videos_heading = str(video_total) + " most recent videos"
 
+    # Upload ages are measured at the reading, like velocity and momentum,
+    # so every number on the page describes the same moment. If the reading
+    # is recent, "ago" is accurate; for an older reading (or sample data),
+    # the phrase says what the age is measured from.
+    collected_at = summary["collected_at"]
+    reading_age = datetime.now(timezone.utc) - collected_at
+    if reading_age.total_seconds() < 24 * 3600:
+        age_ending = " ago"
+    else:
+        age_ending = " before this reading"
+
     video_sections = ""
     position = 0
     for video in displayed:
+        video["uploaded_text"] = format_age(video["published_at"], collected_at) + age_ending
         video_sections = video_sections + build_video_section(video, position, advanced)
         position = position + 1
 
@@ -1080,7 +1093,7 @@ def generate_html_report(channel, videos, summary, advanced):
                 <span class="figure">{second_figure}</span>
             </div>
             <div class="stat">
-                <span class="label">Upload cadence</span>
+                <span class="label">Uploads every</span>
                 <span class="figure">{cadence_text}</span>
             </div>
         </section>
@@ -1103,8 +1116,9 @@ def generate_html_report(channel, videos, summary, advanced):
         <p class="footer">
             Data collected {collected_text} {source_text}.<br>
             {footer_lines}
-            Averages, upload cadence, velocity and momentum are calculated by this
-            project from YouTube's numbers. They are not YouTube metrics.
+            Averages, upload cadence, velocity, momentum and views gained are
+            calculated by this project from YouTube's numbers. They are not
+            YouTube metrics.
         </p>
     </div>
     <script src="sort.js"></script>

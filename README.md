@@ -79,7 +79,8 @@ It is kept clearly apart from real data:
   checks both before switching the advanced metrics on, so a real database
   can't be treated as sample data — not even if it's renamed or someone
   copies the label into it.
-- Every table and chart made from it is labelled **SAMPLE DATA**.
+- Every table, chart and report made from it is labelled **SYNTHETIC DATA, NOT
+  FROM YOUTUBE**.
 - A fixed random seed means it comes out identical every time, which makes
   it useful for testing: each channel is built with a known engagement rate,
   and the analysis must measure that rate back.
@@ -104,12 +105,13 @@ it.
 
 Inside **every one** of the six sample channels, longer videos get more
 views than videos of 3 minutes or less. In Sample Channel B, for example,
-the median longer video has 1.4M views and the median short one has 159K.
+the median longer video has 27.9K views and the median short one has 3.2K.
 But pooled across all six channels, the order flips: short videos come out
-far ahead, with a median of **22.5M views vs 1.2M**.
+far ahead, with a median of **451K views vs 23K**.
 
-The flip comes from Sample Channel A, which is enormous and posts 40 short
-videos (median 58M views each). Pooling every channel into one table mostly
+The flip comes from Sample Channel A, which is far bigger than the others
+(about 5 million subscribers, against 44–120 thousand) and posts 40 short
+videos (median 1.2M views each). Pooling every channel into one table mostly
 measures *which channels post short videos*, not how short videos perform —
 which is why `analyze.py` always breaks results down by channel.
 

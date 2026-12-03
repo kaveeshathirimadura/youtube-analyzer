@@ -71,10 +71,16 @@ a:focus-visible {
 --------------------------------------------------------------------------- */
 
 .sample-banner {
+    /* inline-block makes the box only as wide as its text. A normal block
+       would stretch across the whole page and leave empty space. */
+    display: inline-block;
     margin: 0 0 28px;
     padding: 10px 14px;
-    border: 1px solid var(--text);
+    border: 1px solid #b3261e;     /* the same red as the charts */
     border-radius: 2px;
+    background: #fdecea;           /* a pale tint of that red */
+    color: #8c1d18;                /* darker red, so the text stays easy to read */
+    font-family: "Roboto", sans-serif;
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;

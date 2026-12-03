@@ -19,7 +19,7 @@ DATABASE_FILE = "history.db"
 # Invented demonstration data, made by make_sample_data.py. Never mixed with
 # history.db, and only used when --sample is given.
 SAMPLE_FILE = "sample.db"
-SAMPLE_LABEL = "SAMPLE DATA - invented by make_sample_data.py, not from YouTube"
+SAMPLE_LABEL = "SYNTHETIC DATA, NOT FROM YOUTUBE (made by make_sample_data.py)"
 
 # Every invented channel's handle starts with this. is_synthetic() checks it.
 SAMPLE_HANDLE_PREFIX = "@samplechannel"
